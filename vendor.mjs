@@ -89,7 +89,70 @@ function insert(text, anchor, extra, where = "after") {
 const official = readAsar(ASAR, `${PKG}/lib/client.js`);
 const version = JSON.parse(readAsar(ASAR, `${PKG}/package.json`)).version;
 
+const RANK_BY_NAME = `//#region rank-by-name (inlined; removed from @deepseek-ai/dsh-client-ui-primitives in DSH 0.2.3)
+/** Extra weight for name starts and separator boundaries. */
+function rankBoundaryBonus(name, index) {
+	return index === 0 || name.charAt(index - 1) === "-" || name.charAt(index - 1) === "_" ? 8 : 0;
+}
+/** Score the strongest ordered-subsequence alignment; undefined when absent. */
+function rankAlignmentScore(name, query) {
+	if (query.length > name.length) return undefined;
+	const noMatch = Number.NEGATIVE_INFINITY;
+	let previous = Array(name.length).fill(noMatch);
+	for (let index = 0; index < name.length; index++) {
+		if (name.charAt(index) === query.charAt(0)) previous[index] = 1 + rankBoundaryBonus(name, index) - index;
+	}
+	for (let queryIndex = 1; queryIndex < query.length; queryIndex++) {
+		const current = Array(name.length).fill(noMatch);
+		let left = noMatch;
+		let leftLeft = noMatch;
+		let bestGapped = noMatch;
+		for (let index = 0; index < previous.length; index++) {
+			if (leftLeft !== noMatch) bestGapped = Math.max(bestGapped, leftLeft + index - 2);
+			if (name.charAt(index) === query.charAt(queryIndex)) {
+				const bonus = 1 + rankBoundaryBonus(name, index);
+				let score = noMatch;
+				if (left !== noMatch) score = left + bonus + 4;
+				if (bestGapped !== noMatch) score = Math.max(score, bestGapped + bonus + 1 - index);
+				current[index] = score;
+			}
+			leftLeft = left;
+			left = previous[index];
+		}
+		previous = current;
+	}
+	let best = noMatch;
+	for (const score of previous) best = Math.max(best, score);
+	return best === noMatch ? undefined : best;
+}
+/** Rank named items by a menu query (0.2.2 implementation, kept local). */
+function rankByNameLocal(items, rawQuery) {
+	const query = rawQuery.toLowerCase();
+	if (query === "") return items;
+	const ranked = [];
+	items.forEach((item, index) => {
+		const keys = item.label === undefined ? [item.name] : [item.name, item.label];
+		let prefix = false;
+		let score;
+		for (const key of keys) {
+			const lower = key.toLowerCase();
+			const keyScore = rankAlignmentScore(lower, query);
+			if (keyScore === undefined) continue;
+			prefix ||= lower.startsWith(query);
+			score = score === undefined ? keyScore : Math.max(score, keyScore);
+		}
+		if (score !== undefined) ranked.push({ item, index, prefix, score });
+	});
+	ranked.sort((left, right) => Number(right.prefix) - Number(left.prefix) || right.score - left.score || left.index - right.index);
+	return ranked.map((match) => match.item);
+}
+//#endregion
+
+`;
 let component = region(official, "//#region lib/types/client/ModelSelect.js");
+// DSH 0.2.3 dropped the shared rankByName export; keep the vendored search ranking local.
+component = component.replaceAll("(0, _deepseek_ai_dsh_client_ui_primitives.rankByName)", "rankByNameLocal");
+component = `${RANK_BY_NAME}${component}`;
 
 // 1. Hover hooks, declared with the other hooks (before the `!available` early return).
 component = insert(component, "const itemRefs = (0, react.useRef)([]);", [
