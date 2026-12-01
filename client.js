@@ -181,7 +181,15 @@ window.__ModuleLoader__.load({
 			(0, react.useEffect)(() => {
 				if (!open) hoverPinned.current = false;
 			}, [open]);
-			(0, react.useEffect)(() => clearHover, []);
+			// Clear pending hover timers directly: `clearHover` is declared after the
+			// `if (!available) return null` early return, so referencing it here would
+			// hit its TDZ on an available:false mount and abdicate the whole seat.
+			(0, react.useEffect)(() => () => {
+				if (hoverTimers.current.open !== 0) clearTimeout(hoverTimers.current.open);
+				if (hoverTimers.current.close !== 0) clearTimeout(hoverTimers.current.close);
+				hoverTimers.current.open = 0;
+				hoverTimers.current.close = 0;
+			}, []);
 			const id = (0, react.useId)();
 			const accountProviderName = t("provider.account");
 			const groups = (0, react.useMemo)(() => orderModelProviders(state.groups).map((group) => ({

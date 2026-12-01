@@ -100,7 +100,15 @@ component = insert(component, "const itemRefs = (0, react.useRef)([]);", [
 	"(0, react.useEffect)(() => {",
 	"\tif (!open) hoverPinned.current = false;",
 	"}, [open]);",
-	"(0, react.useEffect)(() => clearHover, []);"
+	"// Clear pending hover timers directly: `clearHover` is declared after the",
+	"// `if (!available) return null` early return, so referencing it here would",
+	"// hit its TDZ on an available:false mount and abdicate the whole seat.",
+	"(0, react.useEffect)(() => () => {",
+	"\tif (hoverTimers.current.open !== 0) clearTimeout(hoverTimers.current.open);",
+	"\tif (hoverTimers.current.close !== 0) clearTimeout(hoverTimers.current.close);",
+	"\thoverTimers.current.open = 0;",
+	"\thoverTimers.current.close = 0;",
+	"}, []);"
 ]);
 
 // 2. Hover handlers, next to the official show/close/drill verbs they build on.
