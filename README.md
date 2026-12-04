@@ -30,6 +30,18 @@ DSH 版本（web profile、npm 上的 0.1.x）上可用。若应用升级，按�
 不支持 effort 或不足两个选项时不切换。模型目录尚未就绪时也不切换；组件挂载会加载目录。
 动作在宿主调用 `run` 时执行，`resolve` 不执行动作。绑定、持久化、冲突检查和按键重复过滤均由宿主处理。
 
+### 压缩摘要模型（可选）
+
+上下文压缩（compaction）生成摘要时，默认跟随当前会话自己的模型。需要让摘要固定走另一个 provider/model 时，打开**插件**页里本组合包这一行的**配置**页，用两个下拉框选好提供方与模型后保存：
+
+- 提供方下拉的第一项「跟随当前会话模型」就是默认行为，保存它等价于清空两个字段。
+- 模型下拉的候选来自宿主当前的 adapter 目录；已配置、但当前目录不再提供的路由仍会保留为「当前不可用」，不会被悄悄改掉。
+- 配置写进 profile 的 `cordis.patch.yml`（`- id: custom-desktop` 的 `config.provider` / `config.model`），两个字段都是 volatile，保存即生效，无需重启。
+
+取舍：把摘要路由到别的 provider/model 会**放弃摘要请求的前缀缓存复用**（回放的历史不再是会话自己的前缀），并且摘要模型必须能读回放消息里的图片引用。不配置时不产生任何额外请求，行为与上游一致。
+
+实现走宿主 `llm/stream` waterfall：只改写 `purpose: "compaction"` 的手写请求，agent loop 的请求是深冻结的，不会被碰。若运行时把手写请求也冻结，插件会在宿主日志告警并放弃改写，而不是静默失效。
+
 ## 实现
 
 `client.js` 以 priority `-1` 向单席位 slot `conversation.input.model` 注册第二个占据者
@@ -46,7 +58,9 @@ vendored 内容只保留官方 `ModelSelect` 组件本体及其 CSS/clsx/provide
 React state；DOM 方案只能人为合成 trigger→cell 两次点击，并依赖哈希类名。副本方案保住了
 i18n、键盘导航、检索与菜单定位。
 
-- `index.mjs` — Host 入口：注册永久删除 API（client-modules 仍通过这一 Loader 行发现浏览器模块）
+- `index.mjs` — Host 入口：注册永久删除 API、摘要路由（client-modules 仍通过这一 Loader 行发现浏览器模块）
+- `compaction-route.host.mjs` — 摘要路由：`llm/stream` 上只改写 `purpose: "compaction"` 的请求目标
+- `compaction-route.client.js` — 插件页行配置卡片（provider/model 下拉），构建时嵌入 `client.js`
 - `session-delete.host.mjs` — 删除 Host：活动检查、子代理级联、JSONL 安全删除、索引/缓存清理
 - `session-delete.client.js` — 独立维护的原生右键菜单贡献，构建时嵌入 `client.js`
 - `cordis.patch.yml` — 一行 Loader insert，让 host 收录本包、client-modules 才会投递 `client.js`

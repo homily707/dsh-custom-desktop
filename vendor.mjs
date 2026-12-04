@@ -418,9 +418,11 @@ const out = [
 	css,
 	region(official, "//#region lib/types/client/provider-order.js"),
 	component,
-	// The deletion feature is authored separately: re-vendoring must retain it.
+	// The deletion and compaction-route features are authored separately:
+	// re-vendoring must retain both.
 	readFileSync(join(dirname(fileURLToPath(import.meta.url)), "session-delete.client.js"), "utf8"),
-	footer.replace("const commands = new Map();", "const commands = new Map();\n\t\t\tinstallSessionDelete(ctx);")
+	readFileSync(join(dirname(fileURLToPath(import.meta.url)), "compaction-route.client.js"), "utf8"),
+	footer.replace("const commands = new Map();", "const commands = new Map();\n\t\t\tinstallSessionDelete(ctx);\n\t\t\tinstallCompactionRouteCard(ctx);")
 ].join("\n");
 
 writeFileSync(OUT, out);

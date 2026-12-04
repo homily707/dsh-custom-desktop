@@ -21,6 +21,7 @@ const source = readFileSync(join(root, "client.js"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const patch = readFileSync(join(root, "cordis.patch.yml"), "utf8");
 const deleteSource = readFileSync(join(root, "session-delete.client.js"), "utf8");
+const compactionSource = readFileSync(join(root, "compaction-route.client.js"), "utf8");
 const vendor = readFileSync(join(root, "vendor.mjs"), "utf8");
 
 let failed = 0;
@@ -43,6 +44,7 @@ check("injects the official model-seat row", injectFaces.includes("@deepseek-ai/
 check("injects the session controller", injectFaces.includes("@deepseek-ai/dsh-api-session-controller"));
 check("injects the official context menu", injectFaces.includes("@deepseek-ai/dsh-client-ui-context-menu"));
 check("ships the host delete implementation", pkg.files.includes("session-delete.host.mjs"));
+check("ships the compaction route implementation", pkg.files.includes("compaction-route.host.mjs"));
 check("loader row inserted", /id: custom-desktop\b/.test(patch) && /name: dsh-custom-desktop\b/.test(patch));
 //#endregion
 
@@ -53,6 +55,9 @@ check("loader id is the package name", source.includes('id: "dsh-custom-desktop"
 check("delete client is embedded in the bundle", source.includes(deleteSource.trim()));
 check("delete contribution is installed on apply", source.includes("installSessionDelete(ctx);"));
 check("re-vendor keeps the delete contribution", vendor.includes('"session-delete.client.js"') && vendor.includes("installSessionDelete(ctx);"));
+check("compaction card is embedded in the bundle", source.includes(compactionSource.trim()));
+check("compaction card is installed on apply", source.includes("installCompactionRouteCard(ctx);"));
+check("re-vendor keeps the compaction card", vendor.includes('"compaction-route.client.js"') && vendor.includes("installCompactionRouteCard(ctx);"));
 //#endregion
 
 //#region 3. hover contract
@@ -110,9 +115,14 @@ let contributedSessionMenu = null;
 const menuService = { register: (entry) => { contributedSessionMenu = entry; return () => {}; }, notify() {} };
 const sessionList = { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} };
 const directoryStore = { getSnapshot: () => ({ groups: [], current: null, status: "ready", failures: [], retainedEffort: undefined }), subscribe: () => () => {} };
+const slotRegistrations = [];
 const slots = {
 	inject: (_name, register) => register(),
-	register: (entry, component) => (registered = { entry, component })
+	register: (entry, component) => {
+		slotRegistrations.push({ entry, component });
+		registered = { entry, component };
+		return () => {};
+	}
 };
 exportsObj.apply({
 	sessions: { list: { getSnapshot: () => ({ byId: {} }) } },
@@ -133,6 +143,7 @@ check(
 	registered?.entry?.name === "conversation.input.model" && registered.entry.priority === -1,
 	JSON.stringify(registered?.entry?.name) + " priority=" + registered?.entry?.priority
 );
+check("compaction card registers on the plugin row", slotRegistrations.some(({ entry }) => entry.name === "plugins.row.config" && entry.key === "dsh-custom-desktop#custom-desktop"));
 check("two native commands without default bindings", shortcutCommands.length === 2 && shortcutCommands.every((command) => Object.keys(command.defaults).length === 0));
 check("one native session delete action registered", contributedSessionMenu?.target === "session" && contributedSessionMenu.order === 9999);
 const deleteAction = contributedSessionMenu?.resolve({ sessionId: "session-1", displayTitle: "Example" })?.[0];
