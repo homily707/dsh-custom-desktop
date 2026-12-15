@@ -47,7 +47,9 @@ check("loader row inserted", /id: custom-desktop\b/.test(patch) && /name: dsh-cu
 //#endregion
 
 //#region 2. vendor provenance
-check("vendored from the desktop build (cl2Rlq_ styles)", source.includes(".cl2Rlq_trigger{"));
+check("vendored from the desktop build (htuFrW_ styles)", source.includes(".htuFrW_trigger{"));
+check("declares 0.3.x dsh engine compatibility", pkg.engines?.dsh === ">=0.3.0-0 <0.4.0", JSON.stringify(pkg.engines?.dsh));
+check("provides scoped stylesheet metadata", source.includes('stylesheets:') && source.includes('"dsh-custom-desktop/model-select.css"'));
 check("own style tag id (no collision with the official tag)", source.includes('const tagId = "dsh-custom-desktop/model-select.css";'));
 check("loader id is the package name", source.includes('id: "dsh-custom-desktop"'));
 check("delete client is embedded in the bundle", source.includes(deleteSource.trim()));
@@ -58,12 +60,12 @@ check("re-vendor keeps the delete contribution", vendor.includes('"session-delet
 //#region 3. hover contract
 check("150ms dwell", source.includes("const HOVER_OPEN_DELAY = 150;"));
 check("300ms grace", source.includes("const HOVER_CLOSE_DELAY = 300;"));
-check("model caption opens the model pane", /triggerLabel,\s*\n\s*onMouseEnter: \(\) => hoverOpen\("model"\),/.test(source));
-check("effort caption opens the effort pane (root when no levels)", /triggerEffort,[\s\S]{0,400}?hoverOpen\(reasoning === void 0 \? "root" : "effort"\)/.test(source));
-check("root subtree carries enter/leave", /\n\s*onMouseEnter: clearHover,\s*\n\s*onMouseLeave: hoverLeave,/.test(source));
-check("portal menu carries its own enter/leave/pin", /className: ModelSelect_module_css_default\.menu,\s*\n\s*onMouseEnter: clearHover,\s*\n\s*onMouseLeave: hoverLeave,\s*\n\s*onMouseDown: pinHover,/.test(source));
-check("press pins the menu", source.includes("pinHover();") && source.includes("hoverPinned.current = true;"));
-const hoverOpenBody = source.slice(source.indexOf("const hoverOpen = (next) => {"), source.indexOf("const hoverLeave = () => {"));
+check("model caption opens the model pane", /triggerLabel,\s*onMouseEnter:\(\)=>hoverOpen\(MODEL_PANE\),/.test(source));
+check("effort caption opens the effort pane (root when no levels)", /triggerEffort,[\s\S]{0,200}?hoverOpen\(reasoning===void 0\?ROOT_PANE:EFFORT_PANE\)/.test(source));
+check("root subtree carries enter/leave", /onBlur,\s*onMouseEnter:clearHover,\s*onMouseLeave:hoverLeave,/.test(source));
+check("portal menu carries its own enter/leave/pin", /onMouseEnter:clearHover,\s*onMouseLeave:hoverLeave,\s*onMouseDown:pinHover,\s*className:clsx\(ModelSelect_module_css_default\.menu,/.test(source));
+check("press pins the menu", source.includes("pinHover();") && source.includes("hoverPinned.current=true;"));
+const hoverOpenBody = source.slice(source.indexOf("const hoverOpen=(next)=>{"), source.indexOf("const hoverLeave=()=>{"));
 check("hover open does not steal focus", !hoverOpenBody.includes(".focus("), "hoverOpen must not call focus()");
 check("seat inject survives a transient session rebind", source.includes("A session scope can be briefly absent while the client rebinds") && source.includes("unavailableFace()"));
 check("seat keeps re-registering after a transient bind failure", source.includes("Math.min(backoff * 2, 5000)") && source.includes("registerSeat();") && !source.includes("failures +="));
@@ -73,6 +75,7 @@ check("seat keeps re-registering after a transient bind failure", source.include
 const stubComponent = (props) => props;
 const stubs = {
 	"react": {
+		useCallback: (fn) => fn,
 		useState: (value) => [value, () => {}],
 		useRef: (value) => ({ current: value }),
 		useEffect: () => {},
@@ -82,8 +85,7 @@ const stubs = {
 		useSyncExternalStore: (_subscribe, snapshot) => snapshot()
 	},
 	"react/jsx-runtime": { jsx: stubComponent, jsxs: stubComponent, Fragment: stubComponent },
-	"react-dom": { createPortal: stubComponent },
-	"@deepseek-ai/dsh-client-ui-primitives": new Proxy({}, { get: () => stubComponent })
+	"@deepseek-ai/dsh-client-ui-primitives/client": new Proxy({}, { get: () => stubComponent })
 };
 let captured;
 globalThis.window = {
@@ -155,7 +157,7 @@ check("shadow component is the vendored one", typeof registered?.component === "
 const face = registered?.entry?.inject("session-1");
 check(
 	"seat face matches the official contract",
-	face?.available === true && face.directory === directoryStore && typeof face.load === "function" && typeof face.select === "function"
+	face?.available === true && face.directory === directoryStore && typeof face.load === "function" && typeof face.select === "function" && typeof face.resolveText === "function"
 );
 //#endregion
 

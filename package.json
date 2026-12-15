@@ -1,7 +1,10 @@
 {
 	"name": "dsh-custom-desktop",
 	"description": "Desktop DSH plugin: hover model/effort menus, configurable shortcuts, and safe permanent session deletion from the native context menu.",
-	"version": "0.3.3",
+	"version": "0.4.0",
+	"engines": {
+		"dsh": ">=0.3.0-0 <0.4.0"
+	},
 	"type": "module",
 	"main": "./index.mjs",
 	"exports": {
@@ -29,6 +32,8 @@
 			"inject": [
 				"@deepseek-ai/dsh-client-ui-model-selection",
 				"@deepseek-ai/dsh-api-session-controller",
+				"@deepseek-ai/dsh-api-remotes",
+				"@deepseek-ai/dsh-client-ui-responsive",
 				"@deepseek-ai/dsh-client-ui-context-menu"
 			]
 		}
