@@ -1,7 +1,7 @@
 {
 	"name": "dsh-custom-desktop",
 	"description": "Desktop DSH plugin: hover model/effort menus, configurable shortcuts, and safe permanent session deletion from the native context menu.",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"engines": {
 		"dsh": ">=0.3.0-0 <0.4.0"
 	},

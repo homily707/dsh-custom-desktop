@@ -37,7 +37,6 @@ async function fixture(t) {
     return header;
   };
   const persistence = {
-    name: "session-persistence-jsonl",
     root,
     locate: (header) => ({ kind: "jsonl", path: transcript(header.id) }),
     stat: async (id) => await exists(transcript(id)) ? { header: headers.get(id) } : undefined
@@ -94,6 +93,21 @@ test("deletes a session, cache, workspace accounting and pinned/archive state, n
   assert.deepEqual(f.getState().pinnedSessionIds, []);
   assert.deepEqual(f.cacheRemoved, ["main"]);
   assert.deepEqual(f.events, [["api-session/removed", "main"]]);
+});
+
+test("accepts the 0.3.x persistence service named after its Cordis service key", async (t) => {
+  const f = await fixture(t);
+  f.persistence.name = "sessionPersistence";
+  await f.put("main");
+  const result = await createSessionDeletion(f.ctx)("main");
+  assert.equal(result.deleted, true);
+  assert.equal(await exists(f.transcript("main")), false);
+});
+
+test("rejects a persistence backend without JSONL location support", async (t) => {
+  const f = await fixture(t);
+  delete f.persistence.locate;
+  assert.throws(() => ownedTranscriptDirectory(f.persistence, { id: "main" }), /不支持的会话存储格式/);
 });
 
 test("refuses an active session without altering persistent data", async (t) => {

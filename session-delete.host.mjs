@@ -19,7 +19,10 @@ function segment(text) {
 
 /** Only remove an entire session directory when its ownership is proven. */
 export function ownedTranscriptDirectory(persistence, header) {
-  if (persistence?.name !== "session-persistence-jsonl" || typeof persistence.locate !== "function")
+  // Cordis Service.name is the service key ("sessionPersistence"), not the
+  // backend label, so ownership is proven by the JSONL capabilities and the
+  // layout checks below instead of the legacy backend name.
+  if (typeof persistence?.locate !== "function")
     throw new Error("不支持的会话存储格式，已拒绝删除");
   const location = persistence.locate(header);
   const root = persistence.root ?? persistence.config?.root;
