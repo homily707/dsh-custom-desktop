@@ -104,7 +104,7 @@ export class ActiveSessionDeleteError extends Error {
   constructor(id) { super("会话 " + id + " 正在运行或等待交互，请先停止任务"); this.name = "ActiveSessionDeleteError"; }
 }
 
-/** A serialised, retryable delete operation sharing the registry mutation queue. */
+/** Native deletion owns its queue. Only the legacy implementation queues writes here. */
 export function createSessionDeletion(ctx) {
   const registry = ctx.get("workspaceRegistry");
   const persistence = ctx.get("sessionPersistence");
@@ -118,6 +118,28 @@ export function createSessionDeletion(ctx) {
       { sessionId: id }, () => Promise.resolve([]));
     if (!Array.isArray(activity) || activity.length > 0)
       throw new ActiveSessionDeleteError(id);
+  }
+
+  async function deleteNative(id) {
+    // Native deletion stops work unconditionally. Check the same stored and live
+    // descendants first, excluding ordinary forks and rewind branches.
+    const children = new Map();
+    const stored = await persistence.list();
+    for (const { header } of [...stored, ...(ctx.get("sessions")?.list() ?? [])]) {
+      if (header.origin !== "subagent" && header.origin !== "side") continue;
+      if (!children.has(header.parentSession)) children.set(header.parentSession, []);
+      children.get(header.parentSession).push(header.id);
+    }
+    const targets = new Set([id]);
+    for (const target of targets) {
+      for (const child of children.get(target) ?? []) targets.add(child);
+    }
+    await Promise.all([...targets].map(assertIdle));
+    // Never wrap in enqueueOperation: deleteSession itself queues its accounting.
+    const deleted = await registry.deleteSession(id);
+    if (!Array.isArray(deleted) || deleted[0] !== id)
+      throw new Error("宿主未确认目标会话已删除");
+    return { deleted: true, sessionId: id, descendantCount: deleted.length - 1 };
   }
 
   async function preflight(id, storedHeaders, visited, order) {
@@ -202,6 +224,12 @@ export function createSessionDeletion(ctx) {
   return async function deleteSession(id) {
     if (typeof id !== "string" || !id || id.length > 256 || /[/\\\0]/.test(id))
       throw new TypeError("无效的会话 ID");
+    if (typeof registry.deleteSession === "function") return deleteNative(id);
+    // Only v2 registries match sessions by directory. Never infer 0.3 from
+    // a missing method alone, especially on a partially available 0.4 host.
+    if ("deleteSession" in registry || "environments" in registry || "reserveDeletion" in persistence
+      || typeof registry.host?.candidateMatches !== "function" || !(registry.sessionPaths instanceof Map))
+      throw new Error("宿主缺少原生删除接口，已拒绝删除");
     if (typeof registry.enqueueOperation !== "function")
       throw new Error("宿主不支持串行 Workspace 更新");
     return registry.enqueueOperation(async () => {

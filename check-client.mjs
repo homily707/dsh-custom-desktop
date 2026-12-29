@@ -149,7 +149,9 @@ globalThis.fetch = async (url, options) => {
 	return { ok: true, json: async () => ({ ok: true }) };
 };
 await deleteAction?.run();
-check("delete runs without a confirmation prompt", confirmCalls === 0);
+check("cancelling deletion sends no request", confirmCalls === 1 && requestSent === undefined);
+window.confirm = (message) => message.includes("Example") && message.includes("无法撤销");
+await deleteAction?.run();
 check("delete uses scoped Host POST endpoint", requestSent?.url === "http://localhost:3333/api/custom-desktop/delete-session" && requestSent?.options?.method === "POST" && JSON.parse(requestSent?.options?.body ?? "{}").sessionId === "session-1");
 globalThis.fetch = previousFetch;
 check("reuses the official locale namespace", registered?.entry?.locale === "model");

@@ -38,11 +38,13 @@ async function fixture(t) {
   };
   const persistence = {
     root,
+    list: async () => [...headers.values()].map(header => ({ header })),
     locate: (header) => ({ kind: "jsonl", path: transcript(header.id) }),
     stat: async (id) => await exists(transcript(id)) ? { header: headers.get(id) } : undefined
   };
   const registry = {
     headers,
+    host: { candidateMatches: () => true },
     sessionPaths: new Map(),
     invalidSessionPaths,
     entities,
@@ -79,6 +81,52 @@ async function fixture(t) {
     active, registry, persistence, ctx, getState: () => state, getRoute: () => route
   };
 }
+
+test("native deletion owns the queue, storage and descendant count", async (t) => {
+  const f = await fixture(t);
+  await f.put("main");
+  await f.put("child", { parentSession: "main", origin: "subagent" });
+  await f.put("fork", { parentSession: "main" });
+  f.active.add("fork");
+  const get = f.ctx.get;
+  f.ctx.get = key => key === "sessions" ? {
+    list: () => [{ header: { id: "side", origin: "side", parentSession: "child" } }]
+  } : get(key);
+  f.registry.enqueueOperation = () => assert.fail("nested queue");
+  f.persistence.locate = () => assert.fail("legacy storage access");
+  const calls = [];
+  f.registry.deleteSession = async id => { calls.push(id); return [id, "child", "side"]; };
+  const remove = createSessionDeletion(f.ctx);
+  for (const id of ["main", "child", "side"]) {
+    f.active.add(id);
+    await assert.rejects(remove("main"), /正在运行/);
+    f.active.delete(id);
+  }
+  await assert.rejects(remove("../main"), /无效/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await remove("main"), { deleted: true, sessionId: "main", descendantCount: 2 });
+  assert.deepEqual(calls, ["main"]);
+  assert.deepEqual(f.events, []);
+});
+
+test("native errors, unexpected results and missing APIs never permit direct removal", async (t) => {
+  const f = await fixture(t);
+  await f.put("main");
+  const remove = createSessionDeletion(f.ctx);
+  f.registry.deleteSession = async () => { throw new Error("write lock held"); };
+  await assert.rejects(remove("main"), /write lock held/);
+  f.registry.deleteSession = async () => [];
+  await assert.rejects(remove("main"), /未确认/);
+  delete f.registry.deleteSession;
+  f.registry.environments = {};
+  await assert.rejects(remove("main"), /缺少原生/);
+  delete f.registry.environments;
+  delete f.registry.host;
+  await assert.rejects(remove("main"), /缺少原生/);
+  assert.equal(await exists(f.transcript("main")), true);
+  assert.deepEqual(f.cacheRemoved, []);
+  assert.deepEqual(f.events, []);
+});
 
 test("deletes a session, cache, workspace accounting and pinned/archive state, not the project directory", async (t) => {
   const f = await fixture(t);

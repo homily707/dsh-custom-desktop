@@ -57,12 +57,13 @@ i18n、键盘导航、检索与菜单定位。
 
 ## 会话右键永久删除
 
-在侧栏会话行右键，选择「永久删除会话」即直接删除日志、缓存、关联子代理及工作区会话索引，无二次确认。独立 Fork 不参与级联；项目工作目录不会删除。
+在侧栏会话行右键，选择「永久删除会话」并确认后才会提交删除请求。独立 Fork 不参与级联，项目工作目录不会删除。
 
 - 使用 DSH 的 `contextMenus.register({ target: "session" })` 加到原生共享菜单，不替换右键菜单，也不引入 Archive Manager 界面。
 - 对运行中、等待交互或有活跃子代理的会话禁用该动作；Host 通过官方 `workspace/session-activity` 再次校验，拒绝仍有活动的会话。
 - Host 端 `POST /api/custom-desktop/delete-session` 使用 WebServer 必需认证、同源校验和专用请求头。请求体为 `{ "sessionId": "..." }`。
-- 仅对经过官方 JSONL 布局校验的会话目录执行物理删除。其他存储格式或无法确认的路径均拒绝。
+- DSH 0.4 由 `workspaceRegistry.deleteSession` 获取写锁并清理会话、子代理及侧边对话。接口缺失或调用失败时拒绝继续，不回退到直接删除目录。
+- 仅旧版 0.3 的路径索引模式保留原有 JSONL 目录校验和子代理级联删除。
 - 单条及子代理的清理不是数据库事务。若某一步失败，返回错误，并尽量保留尚未成功清理的会话记账以便重新操作。不可撤销，建议先备份重要会话。
 
 实现借鉴 [dsh-archive-manager](https://github.com/MichengAI/dsh-archive-manager) 的删除顺序和路径验证（Apache-2.0）。功能局限于本插件，不需要额外安装它。

@@ -95,6 +95,7 @@ function installSessionDelete(ctx) {
             if (current?.running || current?.pendingInteraction
               || (current?.runningSubagentCount ?? 0) > 0)
               throw new Error("会话正在运行或等待交互，请先停止任务");
+            if (!window.confirm(`永久删除会话「${displayTitle || sessionId}」？\n关联子代理和侧边对话也可能被删除。此操作无法撤销。`)) return;
             const response = await fetch(new URL("api/custom-desktop/delete-session", document.baseURI), {
               method: "POST",
               credentials: "same-origin",
