@@ -10,7 +10,7 @@ function installSessionDelete(ctx) {
       target: "session",
       order: 9999,
       observe: () => [scope.sessions.list],
-      resolve: ({ sessionId, displayTitle }) => {
+      resolve: ({ sessionId }) => {
         const summary = scope.sessions.list.getSnapshot()?.byId?.[sessionId];
         const isBusy = summary?.running === true
           || Boolean(summary?.pendingInteraction)
@@ -22,29 +22,30 @@ function installSessionDelete(ctx) {
           danger: true,
           afterContent: true,
           disabled: isBusy,
-          failureLabel: "删除失败，请检查会话状态或宿主日志",
           run: async () => {
-            // Recheck the selected ID rather than using the current session.
-            const current = scope.sessions.list.getSnapshot()?.byId?.[sessionId];
-            if (current?.running || current?.pendingInteraction
-              || (current?.runningSubagentCount ?? 0) > 0)
-              throw new Error("会话正在运行或等待交互，请先停止任务");
-            if (!window.confirm(`永久删除会话「${displayTitle || sessionId}」？\n关联子代理和侧边对话也可能被删除。此操作无法撤销。`)) return;
-            const response = await fetch(new URL("api/custom-desktop/delete-session", document.baseURI), {
-              method: "POST",
-              credentials: "same-origin",
-              headers: {
-                "content-type": "application/json",
-                "x-custom-desktop-delete": "1"
-              },
-              body: JSON.stringify({ sessionId })
-            });
-            const result = await response.json().catch(() => null);
-            if (!response.ok || result?.ok !== true)
-              throw new Error(result?.error || "删除失败 (HTTP " + response.status + ")");
-            try { await scope.sessions.refresh?.(); }
-            catch (error) { console.warn("custom-desktop: session list refresh failed", error); }
-            scope.contextMenus.notify?.("会话已永久删除", true);
+            try {
+              // Recheck the selected ID rather than using the current session.
+              const current = scope.sessions.list.getSnapshot()?.byId?.[sessionId];
+              if (current?.running || current?.pendingInteraction
+                || (current?.runningSubagentCount ?? 0) > 0)
+                throw new Error("会话正在运行或等待交互，请先停止任务");
+              const response = await fetch(new URL("api/custom-desktop/delete-session", document.baseURI), {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                  "content-type": "application/json",
+                  "x-custom-desktop-delete": "1"
+                },
+                body: JSON.stringify({ sessionId })
+              });
+              const result = await response.json().catch(() => null);
+              if (!response.ok || result?.ok !== true)
+                throw new Error(result?.error || "删除失败 (HTTP " + response.status + ")");
+              try { await scope.sessions.refresh?.(); }
+              catch (error) { console.warn("custom-desktop: session list refresh failed", error); }
+            } catch (error) {
+              console.error("custom-desktop: 删除会话失败", sessionId, error);
+            }
           }
         }];
       }

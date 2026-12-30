@@ -116,11 +116,43 @@ export function createSessionDeletion(ctx) {
       throw new Error("宿主无法检查会话运行状态，已拒绝删除");
     const activity = await ctx.waterfall("workspace/session-activity",
       { sessionId: id }, () => Promise.resolve([]));
-    if (!Array.isArray(activity) || activity.length > 0)
+    const agent = ctx.get('agents')?.get(id);
+    if (!Array.isArray(activity) || activity.length > 0 || (agent && agent.status !== 'idle'))
       throw new ActiveSessionDeleteError(id);
   }
 
-  async function deleteNative(id) {
+  // DSH 0.4.0-rc.2 drops the AgentHandle in SessionController. On a local
+  // writer conflict only, use its exact owner disposer to drain and close it.
+  // Never touch the backend lock or dispose another plugin's agent.
+  async function releaseIdleWriters(targets) {
+    const pending = [];
+    for (const target of targets) {
+      const agent = ctx.get('agents')?.get(target);
+      if (!agent) continue;
+      const matches = [];
+      for (const [, runtime] of ctx.registry?.entries?.() ?? []) {
+        if (runtime.name !== 'SessionController') continue;
+        for (const fiber of runtime.fibers) {
+          if (fiber.entry?.id !== 'include:session-controller') continue;
+          for (const dispose of fiber._disposables ?? []) {
+            if (dispose[Symbol.for('cordis.effect')]?.label === `agentLoop.lifecycle(${target})`)
+              matches.push(dispose);
+          }
+        }
+      }
+      if (matches.length !== 1) return false;
+      pending.push({ target, agent, dispose: matches[0] });
+    }
+    for (const { target, agent, dispose } of pending.reverse()) {
+      await assertIdle(target);
+      if (ctx.get('agents').get(target) !== agent || agent.status !== 'idle') return false;
+      await dispose();
+      if (ctx.get('sessions').get(target) || ctx.get('agents').get(target)) return false;
+    }
+    return pending.length > 0;
+  }
+
+  async function deleteNative(id, retry = true) {
     // Native deletion stops work unconditionally. Check the same stored and live
     // descendants first, excluding ordinary forks and rewind branches.
     const children = new Map();
@@ -136,7 +168,12 @@ export function createSessionDeletion(ctx) {
     }
     await Promise.all([...targets].map(assertIdle));
     // Never wrap in enqueueOperation: deleteSession itself queues its accounting.
-    const deleted = await registry.deleteSession(id);
+    let deleted;
+    try { deleted = await registry.deleteSession(id); }
+    catch (error) {
+      if (!retry || error?.name !== 'SessionAlreadyOwnedError' || !await releaseIdleWriters(targets)) throw error;
+      return deleteNative(id, false);
+    }
     if (!Array.isArray(deleted) || deleted[0] !== id)
       throw new Error("宿主未确认目标会话已删除");
     return { deleted: true, sessionId: id, descendantCount: deleted.length - 1 };

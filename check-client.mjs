@@ -109,7 +109,8 @@ check(
 let registered = null;
 const shortcutCommands = [];
 let contributedSessionMenu = null;
-const menuService = { register: (entry) => { contributedSessionMenu = entry; return () => {}; }, notify() {} };
+let notifications = 0;
+const menuService = { register: (entry) => { contributedSessionMenu = entry; return () => {}; }, notify() { notifications++; } };
 const sessionList = { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} };
 const directoryStore = { getSnapshot: () => ({ groups: [], current: null, status: "ready", failures: [], retainedEffort: undefined }), subscribe: () => () => {} };
 const slots = {
@@ -149,9 +150,15 @@ globalThis.fetch = async (url, options) => {
 	return { ok: true, json: async () => ({ ok: true }) };
 };
 await deleteAction?.run();
-check("cancelling deletion sends no request", confirmCalls === 1 && requestSent === undefined);
-window.confirm = (message) => message.includes("Example") && message.includes("无法撤销");
-await deleteAction?.run();
+check("delete runs without popup", confirmCalls === 0 && notifications === 0);
+const logged = [];
+const originalError = console.error;
+try {
+ console.error = (...args) => logged.push(args);
+ globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: 'locked' }) });
+ await deleteAction.run();
+} finally { console.error = originalError; }
+check("failure logged without popup", logged[0]?.[2]?.message === 'locked' && !confirmCalls && !notifications);
 check("delete uses scoped Host POST endpoint", requestSent?.url === "http://localhost:3333/api/custom-desktop/delete-session" && requestSent?.options?.method === "POST" && JSON.parse(requestSent?.options?.body ?? "{}").sessionId === "session-1");
 globalThis.fetch = previousFetch;
 check("reuses the official locale namespace", registered?.entry?.locale === "model");

@@ -109,6 +109,33 @@ test("native deletion owns the queue, storage and descendant count", async (t) =
   assert.deepEqual(f.events, []);
 });
 
+test('only release the matching idle controller writer on ownership conflict, retry once', async t => {
+  const f = await fixture(t);
+  await f.put('main');
+  let agent = { status: 'running' };
+  let attempts = 0;
+  const busy = Object.assign(new Error('writer'), { name: 'SessionAlreadyOwnedError' });
+  f.registry.deleteSession = async () => { if (++attempts === 1) throw busy; return ['main']; };
+  const get = f.ctx.get;
+  f.ctx.get = key => key === 'agents' ? {get: () => agent} : get(key);
+  const effect = (id, fn) => Object.assign(fn, { [Symbol.for('cordis.effect')]: { label: `agentLoop.lifecycle(${id})` } });
+  const fiber = {entry: {id: 'include:session-controller'}, _disposables: [
+    effect('other', () => assert.fail('wrong session')),
+    effect('main', async () => { agent = undefined; })
+  ]};
+  f.ctx.registry = new Map([[1, {name: 'SessionController', fibers: [fiber]}]]);
+  const remove = createSessionDeletion(f.ctx);
+  await assert.rejects(remove('main'), /正在运行/);
+  assert.equal(attempts, 0);
+  agent.status = 'idle';
+  assert.equal((await remove('main')).deleted, true);
+  assert.equal(attempts, 2);
+  assert.equal(agent, undefined);
+  attempts = 0;
+  await assert.rejects(remove('main'), /writer/);
+  assert.equal(attempts, 1);
+});
+
 test("native errors, unexpected results and missing APIs never permit direct removal", async (t) => {
   const f = await fixture(t);
   await f.put("main");
